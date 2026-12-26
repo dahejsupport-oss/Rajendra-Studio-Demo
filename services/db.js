@@ -248,13 +248,13 @@ if (typeof module !== 'undefined' && module.exports) {
 }
 
 // Initialize Supabase Client if env variables are present
-// Supports both standard names and Vercel Next.js integration names
-const rawSupabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+// Supports both standard names, Vercel Next.js integration names, and public client config fallback
+const rawSupabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dqgyrexdvpyfsphvahef.supabase.co';
 const rawSupabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || 
                        process.env.SUPABASE_KEY || 
                        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 
                        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 
-                       '';
+                       'sb_publishable_ZkRF8K6IhyekANlDX9SPMA_BPcSXZHw';
 const supabaseUrl = rawSupabaseUrl.trim().replace(/^["']|["']$/g, '');
 const supabaseKey = rawSupabaseKey.trim().replace(/^["']|["']$/g, '');
 let supabase = null;
@@ -777,7 +777,8 @@ module.exports = {
   },
 
   async getProducts() {
-    if (_productsCache && (Date.now() - _productsCacheTime < CACHE_TTL_MS)) {
+    const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+    if (!isServerless && !supabase && _productsCache && (Date.now() - _productsCacheTime < CACHE_TTL_MS)) {
       return _productsCache;
     }
     const localProducts = readJson(PRODUCTS_FILE, []);
@@ -927,7 +928,7 @@ module.exports = {
           updated_at: sanitizedProduct.updatedAt || new Date().toISOString()
         };
         let upsertPromise = supabase.from('products').upsert(supabaseRow, { onConflict: 'id' });
-        let { error } = await withTimeout(upsertPromise, 8000, 'Supabase products table upsert');
+        let { error } = await withTimeout(upsertPromise, 15000, 'Supabase products table upsert');
         if (error && error.message && (error.message.toLowerCase().includes('requires_photo') || error.message.toLowerCase().includes('variant_type'))) {
           const fallbackRow = { ...supabaseRow };
           if (error.message.toLowerCase().includes('requires_photo')) delete fallbackRow.requires_photo;
@@ -1004,7 +1005,8 @@ module.exports = {
 
   // --- CATEGORIES ---
   async getCategories() {
-    if (_categoriesCache && (Date.now() - _categoriesCacheTime < CACHE_TTL_MS)) {
+    const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+    if (!isServerless && !supabase && _categoriesCache && (Date.now() - _categoriesCacheTime < CACHE_TTL_MS)) {
       return _categoriesCache;
     }
     if (supabase && isSupabaseOperational()) {

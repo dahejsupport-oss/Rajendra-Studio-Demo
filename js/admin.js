@@ -4161,13 +4161,13 @@ async function loadProducts() {
   try {
     let data;
     try {
-      const res = await apiFetch('/api/admin/products');
-      data = await res.json();
+      const res = await apiFetch(`/api/admin/products?_t=${Date.now()}`, { cache: 'no-store' });
+      if (res && res.ok) data = await res.json();
     } catch (_) {}
 
     if (!data || !data.success) {
-      const fallbackRes = await fetch(`${API_BASE}/api/products`);
-      data = await fallbackRes.json();
+      const fallbackRes = await fetch(`${API_BASE}/api/products?_t=${Date.now()}`, { cache: 'no-store' });
+      if (fallbackRes && fallbackRes.ok) data = await fallbackRes.json();
     }
 
     if (data && (data.success || Array.isArray(data.products))) {
@@ -4186,7 +4186,7 @@ async function loadProducts() {
   } catch (err) {
     console.error('Failed to load products:', err);
     try {
-      const fallbackRes = await fetch(`${API_BASE}/api/products`);
+      const fallbackRes = await fetch(`${API_BASE}/api/products?_t=${Date.now()}`, { cache: 'no-store' });
       const data = await fallbackRes.json();
       if (data && (data.success || Array.isArray(data.products))) {
         allProducts = data.products || [];
@@ -4278,13 +4278,13 @@ async function loadAdminCategories() {
     // 2. Network Fetch from /api/admin/categories (with fallback to /api/categories)
     let data = null;
     try {
-      const res = await apiFetch('/api/admin/categories');
+      const res = await apiFetch(`/api/admin/categories?_t=${Date.now()}`, { cache: 'no-store' });
       if (res && res.ok) data = await res.json();
     } catch (_) {}
 
     if (!data || !data.success) {
       try {
-        const fallbackRes = await fetch(`${API_BASE}/api/categories`);
+        const fallbackRes = await fetch(`${API_BASE}/api/categories?_t=${Date.now()}`, { cache: 'no-store' });
         if (fallbackRes && fallbackRes.ok) data = await fallbackRes.json();
       } catch (_) {}
     }
@@ -6110,7 +6110,7 @@ function initProductModals() {
       const abortController = new AbortController();
       const timeoutId = setTimeout(() => {
         abortController.abort();
-      }, 15000);
+      }, 25000);
 
       try {
         const res = await apiFetch('/api/admin/products', {
@@ -6168,6 +6168,7 @@ function initProductModals() {
           } else {
             allProducts.unshift(savedProduct);
           }
+          try { localStorage.setItem('rf_admin_products', JSON.stringify(allProducts)); } catch (_) {}
 
           // 3. Immediately refresh counters and grid
           updateAdminCategoryCounters(allProducts);
@@ -6571,7 +6572,7 @@ function initProductModals() {
       const abortController = new AbortController();
       const timeoutId = setTimeout(() => {
         abortController.abort();
-      }, 15000);
+      }, 25000);
 
       try {
         const res = await apiFetch(`/api/admin/products/${encodeURIComponent(id)}`, {
@@ -6624,6 +6625,7 @@ function initProductModals() {
           if (pIdx !== -1) {
             allProducts[pIdx] = updatedProduct;
           }
+          try { localStorage.setItem('rf_admin_products', JSON.stringify(allProducts)); } catch (_) {}
           updateAdminCategoryCounters(allProducts);
           window.filterAdminProducts();
           try {

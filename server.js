@@ -4156,6 +4156,11 @@ app.delete('/api/admin/orders', requireAuth, async (req, res) => {
  * Products List (GET)
  */
 app.get('/api/admin/products', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  res.set('CDN-Cache-Control', 'no-store');
+  res.set('Vercel-CDN-Cache-Control', 'no-store');
   const products = await db.getProducts();
   res.json({ success: true, products });
 });
