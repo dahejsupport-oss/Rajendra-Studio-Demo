@@ -2448,13 +2448,21 @@ app.post('/api/quote', (req, res, next) => {
  * Public Customer Endpoint: Get Catalog Products (GET)
  */
 app.get('/api/products', async (req, res) => {
-  res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60');
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  res.set('CDN-Cache-Control', 'no-store');
+  res.set('Vercel-CDN-Cache-Control', 'no-store');
   const products = await db.getProducts();
   res.json({ success: true, products });
 });
 
 app.get('/api/products/:id', async (req, res) => {
-  res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60');
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  res.set('CDN-Cache-Control', 'no-store');
+  res.set('Vercel-CDN-Cache-Control', 'no-store');
   try {
     const rawId = (req.params.id || '').trim();
     if (!rawId) {
@@ -4610,7 +4618,11 @@ app.delete('/api/admin/products/:id', requireAuth, async (req, res) => {
  * Categories List (GET) - Public & Admin
  */
 app.get('/api/categories', async (req, res) => {
-  res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60');
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  res.set('CDN-Cache-Control', 'no-store');
+  res.set('Vercel-CDN-Cache-Control', 'no-store');
   try {
     const categories = await db.getCategories();
     res.json({ success: true, categories });
@@ -4620,7 +4632,11 @@ app.get('/api/categories', async (req, res) => {
 });
 
 app.get('/api/categories/:id', async (req, res) => {
-  res.set('Cache-Control', 'public, max-age=15, s-maxage=30, stale-while-revalidate=60');
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  res.set('CDN-Cache-Control', 'no-store');
+  res.set('Vercel-CDN-Cache-Control', 'no-store');
   try {
     const categories = await db.getCategories();
     const cat = categories.find(c => (c.id || '').toLowerCase() === req.params.id.toLowerCase());

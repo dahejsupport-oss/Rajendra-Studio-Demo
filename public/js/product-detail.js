@@ -39,7 +39,7 @@ async function initProductDetailPage() {
   // 2. Fast single-product query if not in memory (only 1 row from DB)
   if (!currentProduct && productId) {
     try {
-      const singleRes = await fetch(`/api/products/${encodeURIComponent(productId)}`);
+      const singleRes = await fetch(`/api/products/${encodeURIComponent(productId)}?_t=${Date.now()}`, { cache: 'no-store' });
       if (singleRes.ok) {
         const singleData = await singleRes.json();
         if (singleData && singleData.product) {
@@ -56,7 +56,7 @@ async function initProductDetailPage() {
   // 3. Fallback: query /api/products if still not found
   if (!currentProduct) {
     try {
-      const allRes = await fetch('/api/products');
+      const allRes = await fetch(`/api/products?_t=${Date.now()}`, { cache: 'no-store' });
       if (allRes.ok) {
         const allData = await allRes.json();
         if (allData && allData.success && Array.isArray(allData.products)) {
@@ -83,7 +83,7 @@ async function initProductDetailPage() {
 
   // 5. In background: fetch full catalog for related products without blocking UI
   if (!window.PRODUCTS_DATA || window.PRODUCTS_DATA.length <= 1) {
-    fetch('/api/products')
+    fetch(`/api/products?_t=${Date.now()}`, { cache: 'no-store' })
       .then(r => r.json())
       .then(d => {
         if (d && d.success && Array.isArray(d.products)) {

@@ -32,6 +32,20 @@ function getAvailableCategories() {
   if (typeof CATEGORIES_DATA !== 'undefined' && Array.isArray(CATEGORIES_DATA) && CATEGORIES_DATA.length) {
     return CATEGORIES_DATA;
   }
+  // Derive categories from loaded products if categories table is empty
+  const prods = getCatalogProducts();
+  if (Array.isArray(prods) && prods.length > 0) {
+    const derived = [];
+    const seen = new Set();
+    prods.forEach(p => {
+      const catId = String((p && p.category) || '').trim().toLowerCase();
+      if (catId && !seen.has(catId)) {
+        seen.add(catId);
+        derived.push({ id: catId, name: (p.categoryLabel || catId).trim() });
+      }
+    });
+    return derived;
+  }
   return [];
 }
 
@@ -185,10 +199,10 @@ function getCatalogProducts() {
   return [];
 }
 
-async function fetchLiveCatalogData(forceRefresh = false) {
+async function fetchLiveCatalogData(forceRefresh = true) {
   try {
-    const urlSuffix = forceRefresh ? `?t=${Date.now()}` : '';
-    const fetchOptions = forceRefresh ? { cache: 'no-store' } : {};
+    const urlSuffix = `?_t=${Date.now()}`;
+    const fetchOptions = { cache: 'no-store' };
     const [catRes, prodRes] = await Promise.all([
       fetch('/api/categories' + urlSuffix, fetchOptions).catch(() => null),
       fetch('/api/products' + urlSuffix, fetchOptions).catch(() => null)
@@ -225,6 +239,8 @@ async function fetchLiveCatalogData(forceRefresh = false) {
         if (typeof PRODUCTS_DATA !== 'undefined') {
           try { PRODUCTS_DATA = prodData.products; } catch (_) {}
         }
+        // Refresh selectors in case categories are derived from loaded products
+        renderCategorySelectors();
       }
     }
 

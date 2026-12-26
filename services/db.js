@@ -784,7 +784,7 @@ module.exports = {
     if (supabase && isSupabaseOperational()) {
       try {
         const queryPromise = supabase.from('products').select('*').order('created_at', { ascending: false });
-        const { data, error } = await withTimeout(queryPromise, 3500, 'Supabase getProducts');
+        const { data, error } = await withTimeout(queryPromise, 12000, 'Supabase getProducts');
         if (!error && Array.isArray(data)) {
           const mapped = data.map(remote => {
             let resolvedImages = [];
@@ -1010,7 +1010,7 @@ module.exports = {
     if (supabase && isSupabaseOperational()) {
       try {
         const queryPromise = supabase.from('categories').select('*').order('created_at', { ascending: true });
-        const { data, error } = await withTimeout(queryPromise, 3500, 'Supabase getCategories');
+        const { data, error } = await withTimeout(queryPromise, 8000, 'Supabase getCategories');
         if (!error && Array.isArray(data)) {
           const mapped = data.map(cat => ({
             id: cat.id,
