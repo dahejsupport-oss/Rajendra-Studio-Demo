@@ -13,7 +13,7 @@ function resolveApiBase() {
   if (window.location.protocol === 'file:' || window.location.origin === 'null' || !window.location.origin) {
     return CLOUD_API_FALLBACK;
   }
-  if (isLocalDev && window.location.port !== '5000') {
+  if (isLocalDev && (window.location.port === '5500' || window.location.port === '5501' || !window.location.port)) {
     return 'http://localhost:5000';
   }
   return window.location.origin;

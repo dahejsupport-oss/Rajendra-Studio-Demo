@@ -12,7 +12,7 @@
     const isLocalDev = window.location.hostname === 'localhost' || 
                        window.location.hostname === '127.0.0.1' || 
                        window.location.protocol === 'file:';
-    if (isLocalDev && window.location.port !== '5000') {
+    if (isLocalDev && (window.location.port === '5500' || window.location.port === '5501' || window.location.protocol === 'file:' || !window.location.port)) {
       return 'http://localhost:5000';
     }
     return window.location.origin;
