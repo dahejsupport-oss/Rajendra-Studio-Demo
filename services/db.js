@@ -1069,7 +1069,7 @@ module.exports = {
 
     if (supabase && isSupabaseOperational()) {
       try {
-        const upsertPromise = supabase.from('categories').upsert({
+        const catRow = {
           id: newCategory.id,
           name: newCategory.name,
           icon: newCategory.icon,
@@ -1080,8 +1080,15 @@ module.exports = {
           bg: newCategory.bg,
           is_default: false,
           created_at: newCategory.createdAt
-        }, { onConflict: 'id' });
-        const { error } = await withTimeout(upsertPromise, 5000, 'Supabase saveCategory');
+        };
+        let upsertPromise = supabase.from('categories').upsert(catRow, { onConflict: 'id' });
+        let { error } = await withTimeout(upsertPromise, 12000, 'Supabase saveCategory');
+        if (error && error.message && error.message.toLowerCase().includes('image')) {
+          const fallbackCatRow = { ...catRow };
+          delete fallbackCatRow.image;
+          const retryRes = await supabase.from('categories').upsert(fallbackCatRow, { onConflict: 'id' });
+          error = retryRes.error;
+        }
         if (error) {
           if (isTableMissingError(error)) {
             console.warn('⚠️ [DATABASE] Supabase categories table missing or schema cache not updated. Updating local store.');
