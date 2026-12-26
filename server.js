@@ -1648,8 +1648,17 @@ app.post('/api/customer/auth/send-otp', async (req, res) => {
       console.warn('⚠️ [SMTP Info] Mail transporter not configured. Running OTP in direct/offline verification mode.');
     }
 
+    if (!emailDelivered) {
+      return res.status(500).json({
+        success: false,
+        emailSent: false,
+        message: 'Verification email could not be sent. Server email service (BREVO_API_KEY / SMTP) is not configured or failed.'
+      });
+    }
+
     return res.json({
       success: true,
+      emailSent: true,
       message: 'Passcode sent to your email! (Tip: Check Spam/Junk folder if delayed)'
     });
 
@@ -1845,8 +1854,17 @@ app.post('/api/customer/auth/resend-otp', async (req, res) => {
       }
     }
 
+    if (!emailDelivered) {
+      return res.status(500).json({
+        success: false,
+        emailSent: false,
+        message: 'Could not resend passcode email. Server email service (BREVO_API_KEY / SMTP) is not configured or failed.'
+      });
+    }
+
     return res.json({
       success: true,
+      emailSent: true,
       message: 'New passcode sent to your email! (Tip: Check Spam/Junk folder if delayed)'
     });
 
