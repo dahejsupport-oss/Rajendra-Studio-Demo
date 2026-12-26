@@ -15,13 +15,13 @@ const https = require('https');
 const BREVO_API_KEY = process.env.BREVO_API_KEY || '';
 const SENDER_EMAIL = process.env.BREVO_SENDER_EMAIL || 'jobs@dahejsupport.com';
 const SENDER_NAME = process.env.BREVO_SENDER_NAME || 'Dahej Support';
-const SHOP_ALERT_EMAIL = process.env.SHOP_NOTIFICATION_EMAIL || 'jobs@dahejsupport.com';
+const SHOP_ALERT_EMAIL = process.env.SHOP_NOTIFICATION_EMAIL || process.env.ADMIN_EMAIL || 'dahejsupport@gmail.com';
 
 // Brevo Channel 2: Order Confirmations & Admin Order Acceptance
 const BREVO_ORDER_API_KEY = process.env.BREVO_ORDER_API_KEY || '';
 const ORDER_SENDER_EMAIL = process.env.BREVO_ORDER_EMAIL || 'jobs@dahejsupport.com';
 const ORDER_SENDER_NAME = process.env.BREVO_ORDER_NAME || 'Dahej Support Orders';
-const ORDER_ALERT_EMAIL = process.env.ORDER_NOTIFICATION_EMAIL || 'jobs@dahejsupport.com';
+const ORDER_ALERT_EMAIL = process.env.ORDER_NOTIFICATION_EMAIL || process.env.ADMIN_EMAIL || 'dahejsupport@gmail.com';
 
 const STUDIO_INFO = {
   name: 'Dahej Support',
@@ -48,6 +48,12 @@ function dispatchBrevoSingle({ to, subject, htmlContent, textContent, bcc = null
 
       if (validRecipients.length === 0) {
         return resolve({ success: false, reason: 'No valid recipient email address' });
+      }
+
+      const activeApiKey = (apiKey || BREVO_API_KEY || '').trim();
+      if (!activeApiKey) {
+        console.warn('⚠️ [Brevo Email] BREVO_API_KEY is not configured in environment.');
+        return resolve({ success: false, error: 'BREVO_API_KEY is not configured in environment variables.' });
       }
 
       const activeSender = sender || { name: SENDER_NAME, email: SENDER_EMAIL };
@@ -89,7 +95,7 @@ function dispatchBrevoSingle({ to, subject, htmlContent, textContent, bcc = null
         method: 'POST',
         headers: {
           'accept': 'application/json',
-          'api-key': apiKey || BREVO_API_KEY,
+          'api-key': activeApiKey,
           'content-type': 'application/json',
           'content-length': Buffer.byteLength(postData)
         },
@@ -1649,8 +1655,8 @@ async function notifyOrderAcceptedByAdmin({ order, pickupDate = null, confirmati
         htmlContent: customerHtml,
         textContent: `Hello ${customerName},\n\nYour custom order #${cleanId} has been confirmed by our studio team!\n\nPRODUCT READY & SHOP PICKUP DATE: ${formattedPickupDate}\nYour product will be ready on ${formattedPickupDate}. Please visit our shop on this date to collect your handcrafted order.\n\nShop Address for Pickup:\nDahej Support\nDahej GIDC, Bharuch, Gujarat 392130\nGoogle Maps Location: https://maps.google.com/?q=Dahej+GIDC,+Bharuch,+Gujarat+392130\nPhone / WhatsApp: +91 96015 74966\nStudio Timings: 9:00 AM – 9:00 PM\n\nThank you for shopping with Dahej Support!`
       });
-      // Safety timeout of 5 seconds on customer email
-      const timeoutTask = new Promise((_, reject) => setTimeout(() => reject(new Error('Brevo email timeout (5s)')), 5000));
+      // Safety timeout of 10 seconds on customer email
+      const timeoutTask = new Promise((_, reject) => setTimeout(() => reject(new Error('Brevo email timeout (10s)')), 10000));
       const res = await Promise.race([emailSendTask, timeoutTask]);
       customerEmailResult = res;
       if (res && res.success) {

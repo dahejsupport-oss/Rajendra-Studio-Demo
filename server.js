@@ -260,6 +260,48 @@ function createTransporter(customConfig = null) {
   return null; // SMTP not configured yet
 }
 
+/**
+ * Unified Email Dispatcher: tries Nodemailer SMTP if configured, otherwise dispatches via Brevo API.
+ */
+async function deliverEmailViaSmtpOrBrevo({ to, subject, html, text, from = null, config = null, useOrderChannel = false }) {
+  const activeConfig = config || await db.getAdminConfig();
+  const transporter = createTransporter(activeConfig);
+  const defaultFrom = useOrderChannel
+    ? (process.env.BREVO_ORDER_EMAIL ? `${process.env.BREVO_ORDER_NAME || 'Dahej Support Orders'} <${process.env.BREVO_ORDER_EMAIL}>` : 'Dahej Support Orders <jobs@dahejsupport.com>')
+    : (process.env.BREVO_SENDER_EMAIL ? `${process.env.BREVO_SENDER_NAME || 'Dahej Support'} <${process.env.BREVO_SENDER_EMAIL}>` : 'Dahej Support <jobs@dahejsupport.com>');
+  const fromAddress = from || (activeConfig.smtp && activeConfig.smtp.fromEmail) || defaultFrom;
+
+  if (transporter) {
+    try {
+      await transporter.sendMail({
+        from: fromAddress,
+        to,
+        subject,
+        text,
+        html
+      });
+      return { sent: true, success: true, via: 'smtp' };
+    } catch (smtpErr) {
+      console.warn(`⚠️ [SMTP Send Warning] Falling back to Brevo API (${smtpErr.message})`);
+    }
+  }
+
+  const dispatchFn = useOrderChannel ? emailService.sendOrderBrevoEmail : emailService.sendBrevoEmail;
+  const brevoRes = await dispatchFn({
+    to,
+    subject,
+    htmlContent: html,
+    textContent: text
+  });
+  return {
+    sent: Boolean(brevoRes && brevoRes.success),
+    success: Boolean(brevoRes && brevoRes.success),
+    via: 'brevo',
+    messageId: brevoRes && brevoRes.messageId,
+    error: brevoRes && (brevoRes.error || brevoRes.reason)
+  };
+}
+
 // Email Template Generator for OTP
 function generateOtpEmailHtml(otp, recipientEmail) {
   return `
@@ -497,12 +539,6 @@ async function sendCustomerLoginNotification(customerEmail, customerName, req) {
   if (!customerEmail || !customerEmail.includes('@')) return { sent: false, reason: 'Invalid email' };
   try {
     const config = await db.getAdminConfig();
-    const transporter = createTransporter(config);
-    if (!transporter) {
-      console.log(`ℹ️ [Customer Login Email] SMTP not configured. Login email to ${customerEmail} skipped.`);
-      return { sent: false, reason: 'SMTP not configured' };
-    }
-
     const cleanEmail = customerEmail.trim().toLowerCase();
     const cleanName = (customerName && customerName.trim()) || cleanEmail.split('@')[0];
     const fromAddress = (config.smtp && config.smtp.fromEmail) || (process.env.BREVO_SENDER_EMAIL ? `${process.env.BREVO_SENDER_NAME || 'Dahej Support'} <${process.env.BREVO_SENDER_EMAIL}>` : 'Dahej Support <jobs@dahejsupport.com>');
@@ -550,7 +586,7 @@ Dahej GIDC, Bharuch, Gujarat 392130
 Google Maps: https://maps.google.com/?q=Dahej+GIDC,+Bharuch,+Gujarat+392130
 `;
 
-    await transporter.sendMail({
+    const mailRes = await deliverEmailViaSmtpOrBrevo({
       from: fromAddress,
       to: cleanEmail,
       subject: `🔐 Successful Login to Your Dahej Support Account`,
@@ -562,11 +598,15 @@ Google Maps: https://maps.google.com/?q=Dahej+GIDC,+Bharuch,+Gujarat+392130
         ipAddress,
         userAgent,
         catalogUrl
-      })
+      }),
+      config
     });
 
-    console.log(`📧 [CUSTOMER LOGIN EMAIL SENT] Successful login notification delivered to ${cleanEmail}`);
-    return { sent: true, recipient: cleanEmail };
+    if (mailRes.sent) {
+      console.log(`📧 [CUSTOMER LOGIN EMAIL SENT] Successful login notification delivered to ${cleanEmail} via ${mailRes.via}`);
+      return { sent: true, recipient: cleanEmail };
+    }
+    return { sent: false, error: mailRes.error || 'Delivery failed' };
   } catch (err) {
     console.warn(`⚠️ [Customer Login Email Error] Could not send login email to ${customerEmail}:`, err.message);
     return { sent: false, error: err.message };
@@ -2341,39 +2381,35 @@ app.post('/api/inquiries', async (req, res) => {
 
     console.log(`📥 [NEW CUSTOMER INQUIRY] ID: ${newId} from ${name} (${phone}) for ${newInquiry.product}`);
 
-    // Send real-time notification email to Studio Admin
+    // Send real-time notification email to Studio Admin (SMTP or Brevo API)
     try {
       const config = await db.getAdminConfig();
-      const transporter = createTransporter(config);
-      if (transporter) {
-        const fromAddress = (config.smtp && config.smtp.fromEmail) || (process.env.BREVO_SENDER_EMAIL ? `${process.env.BREVO_SENDER_NAME || 'Dahej Support'} <${process.env.BREVO_SENDER_EMAIL}>` : 'Dahej Support <jobs@dahejsupport.com>');
-        const adminRecipient = config.adminEmail || process.env.ADMIN_EMAIL || 'help@dahejsupport.com';
-        await transporter.sendMail({
-          from: fromAddress,
-          to: adminRecipient,
-          subject: `🔔 New Quote Request: ${name.trim()} (${newInquiry.product})`,
-          text: `New Custom Quote Inquiry!\n\nID: ${newId}\nCustomer: ${name.trim()}\nPhone: ${phone.trim()}\nEmail: ${email || 'N/A'}\nProduct: ${newInquiry.product}\nQuantity: ${quantity || 1}\nSpecs: ${specs || 'Standard'}\nNotes: ${notes || 'None'}\n\nView in Admin Panel: https://dahejsupport.com/admin#leads`,
-          html: `
-            <div style="font-family: Arial, sans-serif; padding: 24px; background: #FAF8F5; border-radius: 12px; border: 1px solid #E5E0D5;">
-              <h2 style="color: #1A1A18; margin-top: 0;">🔔 New Custom Quote Inquiry #${newId}</h2>
-              <p style="color: #555555; font-size: 15px;">A new quote request has been submitted on the website:</p>
-              <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px;">
-                <tr><td style="padding: 8px 0; color: #888888; width: 130px;">Inquiry ID:</td><td style="font-weight: 700; color: #8C6A1E;">#${newId}</td></tr>
-                <tr><td style="padding: 8px 0; color: #888888;">Customer:</td><td style="font-weight: 700; color: #111111;">${name.trim()}</td></tr>
-                <tr><td style="padding: 8px 0; color: #888888;">Phone:</td><td style="font-weight: 700; color: #111111;">${phone.trim()}</td></tr>
-                <tr><td style="padding: 8px 0; color: #888888;">Email:</td><td>${email || 'N/A'}</td></tr>
-                <tr><td style="padding: 8px 0; color: #888888;">Product:</td><td style="font-weight: 700; color: #111111;">${newInquiry.product}</td></tr>
-                <tr><td style="padding: 8px 0; color: #888888;">Quantity:</td><td>${quantity || 1}</td></tr>
-                <tr><td style="padding: 8px 0; color: #888888;">Specs / Size:</td><td>${specs || 'Standard'}</td></tr>
-                <tr><td style="padding: 8px 0; color: #888888; vertical-align: top;">Notes:</td><td style="color: #333333; background: #FFFFFF; padding: 10px; border-radius: 6px; border: 1px solid #E5E0D8;">${notes || 'None'}</td></tr>
-              </table>
-              <div style="margin-top: 20px;">
-                <a href="https://dahejsupport.com/admin#leads" style="background: #C89B3C; color: #FFFFFF; padding: 10px 22px; border-radius: 6px; text-decoration: none; font-weight: 700; font-size: 14px; display: inline-block;">Open Admin Panel Leads &rarr;</a>
-              </div>
+      const adminRecipient = config.adminEmail || process.env.ADMIN_EMAIL || 'dahejsupport@gmail.com';
+      await deliverEmailViaSmtpOrBrevo({
+        to: adminRecipient,
+        subject: `🔔 New Quote Request: ${name.trim()} (${newInquiry.product})`,
+        text: `New Custom Quote Inquiry!\n\nID: ${newId}\nCustomer: ${name.trim()}\nPhone: ${phone.trim()}\nEmail: ${email || 'N/A'}\nProduct: ${newInquiry.product}\nQuantity: ${quantity || 1}\nSpecs: ${specs || 'Standard'}\nNotes: ${notes || 'None'}\n\nView in Admin Panel: https://dahejsupport.com/admin#leads`,
+        html: `
+          <div style="font-family: Arial, sans-serif; padding: 24px; background: #FAF8F5; border-radius: 12px; border: 1px solid #E5E0D5;">
+            <h2 style="color: #1A1A18; margin-top: 0;">🔔 New Custom Quote Inquiry #${newId}</h2>
+            <p style="color: #555555; font-size: 15px;">A new quote request has been submitted on the website:</p>
+            <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px;">
+              <tr><td style="padding: 8px 0; color: #888888; width: 130px;">Inquiry ID:</td><td style="font-weight: 700; color: #8C6A1E;">#${newId}</td></tr>
+              <tr><td style="padding: 8px 0; color: #888888;">Customer:</td><td style="font-weight: 700; color: #111111;">${name.trim()}</td></tr>
+              <tr><td style="padding: 8px 0; color: #888888;">Phone:</td><td style="font-weight: 700; color: #111111;">${phone.trim()}</td></tr>
+              <tr><td style="padding: 8px 0; color: #888888;">Email:</td><td>${email || 'N/A'}</td></tr>
+              <tr><td style="padding: 8px 0; color: #888888;">Product:</td><td style="font-weight: 700; color: #111111;">${newInquiry.product}</td></tr>
+              <tr><td style="padding: 8px 0; color: #888888;">Quantity:</td><td>${quantity || 1}</td></tr>
+              <tr><td style="padding: 8px 0; color: #888888;">Specs / Size:</td><td>${specs || 'Standard'}</td></tr>
+              <tr><td style="padding: 8px 0; color: #888888; vertical-align: top;">Notes:</td><td style="color: #333333; background: #FFFFFF; padding: 10px; border-radius: 6px; border: 1px solid #E5E0D8;">${notes || 'None'}</td></tr>
+            </table>
+            <div style="margin-top: 20px;">
+              <a href="https://dahejsupport.com/admin#leads" style="background: #C89B3C; color: #FFFFFF; padding: 10px 22px; border-radius: 6px; text-decoration: none; font-weight: 700; font-size: 14px; display: inline-block;">Open Admin Panel Leads &rarr;</a>
             </div>
-          `
-        });
-      }
+          </div>
+        `,
+        config
+      });
     } catch (mailErr) {
       console.warn('Admin quote notification warning:', mailErr.message);
     }
@@ -2659,19 +2695,19 @@ app.post('/api/orders', async (req, res) => {
       console.error(`❌ [Order Email Exception]:`, mailErr.message);
     }
 
-    // Send instant Order Alert email to Studio Admin
+    // Send instant Order Alert email to Studio Admin if not already delivered to the same inbox by notifyOrderPlaced
     try {
       const config = await db.getAdminConfig();
-      const transporter = createTransporter(config);
-      if (transporter) {
-        const fromAddress = (config.smtp && config.smtp.fromEmail) || (process.env.BREVO_ORDER_EMAIL ? `${process.env.BREVO_ORDER_NAME || 'Dahej Support Orders'} <${process.env.BREVO_ORDER_EMAIL}>` : 'Dahej Support Orders <jobs@dahejsupport.com>');
-        const adminRecipient = config.adminEmail || process.env.ADMIN_EMAIL || 'help@dahejsupport.com';
+      const adminRecipient = (config.adminEmail || process.env.ADMIN_EMAIL || 'dahejsupport@gmail.com').trim().toLowerCase();
+      const orderAlertEmail = (process.env.ORDER_NOTIFICATION_EMAIL || process.env.ADMIN_EMAIL || 'dahejsupport@gmail.com').trim().toLowerCase();
+      const alreadyNotifiedSameEmail = Boolean(emailResult && emailResult.adminResult && emailResult.adminResult.success && adminRecipient === orderAlertEmail);
+
+      if (!alreadyNotifiedSameEmail) {
         const itemSummary = newOrder.items.map(i => `${i.name} (x${i.quantity})`).join(', ');
         const protocol = (req && (req.headers['x-forwarded-proto'] || req.protocol)) || 'https';
         const host = (req && req.get('host')) || `localhost:${PORT}`;
 
-        await transporter.sendMail({
-          from: fromAddress,
+        deliverEmailViaSmtpOrBrevo({
           to: adminRecipient,
           subject: `🛒 [New Online Order] #${orderId} from ${newOrder.customer.name} (₹${newOrder.total})`,
           text: `New Customer Order Placed Online!\n\nOrder ID: #${orderId}\nCustomer: ${newOrder.customer.name}\nPhone: ${newOrder.customer.phone}\nEmail: ${newOrder.customer.email}\nItems: ${itemSummary}\nTotal: ₹${newOrder.total}\nPayment Method: ${newOrder.paymentMethod}\nDelivery Address: ${newOrder.customer.address}, ${newOrder.customer.city} (${newOrder.customer.pincode})\n\nManage in Admin Panel: ${protocol}://${host}/admin.html#orders`,
@@ -2693,9 +2729,12 @@ app.post('/api/orders', async (req, res) => {
                 <a href="${protocol}://${host}/admin.html#orders" style="background: #111111; color: #FFFFFF; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block;">Open in Admin Panel &rarr;</a>
               </div>
             </div>
-          `
-        }).then(() => console.log(`📧 [ADMIN ORDER ALERT DELIVERED] New order notification sent to ${adminRecipient}`))
-          .catch(adminMailErr => console.warn('Could not send admin order notification:', adminMailErr.message));
+          `,
+          config,
+          useOrderChannel: true
+        }).then(r => {
+          if (r && r.sent) console.log(`📧 [ADMIN ORDER ALERT DELIVERED] New order notification sent to ${adminRecipient} via ${r.via}`);
+        }).catch(adminMailErr => console.warn('Could not send admin order notification:', adminMailErr.message));
       }
     } catch (adminErr) {
       console.warn('Admin order alert warning:', adminErr.message);
@@ -5068,15 +5107,12 @@ app.post('/api/contact', async (req, res) => {
 
     console.log(`✉️ [NEW CONTACT ENQUIRY] From ${cleanName} (${cleanPhone}) - Topic: ${cleanService} (Logged to Messages & Leads)`);
 
-    // 3. Send real-time notification email to Studio Admin
+    // 3. Send real-time notification email to Studio Admin (and confirmation to customer if email provided)
     try {
       const config = await db.getAdminConfig();
-      const transporter = createTransporter(config);
-      if (transporter) {
-        const fromAddress = (config.smtp && config.smtp.fromEmail) || (process.env.BREVO_SENDER_EMAIL ? `${process.env.BREVO_SENDER_NAME || 'Dahej Support'} <${process.env.BREVO_SENDER_EMAIL}>` : 'Dahej Support <jobs@dahejsupport.com>');
-        const adminRecipient = config.adminEmail || process.env.ADMIN_EMAIL || 'help@dahejsupport.com';
-        await transporter.sendMail({
-          from: fromAddress,
+      const adminRecipient = config.adminEmail || process.env.ADMIN_EMAIL || 'dahejsupport@gmail.com';
+      const emailTasks = [
+        deliverEmailViaSmtpOrBrevo({
           to: adminRecipient,
           subject: `🔔 New Website Enquiry: ${cleanName} (${cleanService})`,
           text: `New Customer Enquiry!\n\nName: ${cleanName}\nPhone: ${cleanPhone}\nEmail: ${cleanEmail || 'Not provided'}\nProduct/Service: ${cleanService}\nMessage: ${cleanMessage}\n\nView and manage in Admin Panel: https://dahejsupport.com/admin#leads`,
@@ -5095,9 +5131,41 @@ app.post('/api/contact', async (req, res) => {
                 <a href="https://dahejsupport.com/admin#leads" style="background: #C89B3C; color: #FFFFFF; padding: 10px 22px; border-radius: 6px; text-decoration: none; font-weight: 700; font-size: 14px; display: inline-block;">Open Admin Panel Leads &rarr;</a>
               </div>
             </div>
-          `
-        });
+          `,
+          config
+        })
+      ];
+
+      if (cleanEmail && cleanEmail.includes('@')) {
+        emailTasks.push(
+          deliverEmailViaSmtpOrBrevo({
+            to: cleanEmail,
+            subject: `Thank you for contacting Dahej Support (${cleanService})`,
+            text: `Hello ${cleanName},\n\nThank you for reaching out to Dahej Support regarding "${cleanService}". We have received your message and our team will contact you shortly on ${cleanPhone}.\n\nDahej Support\nDahej GIDC, Bharuch, Gujarat 392130\nPhone / WhatsApp: +91 96015 74966`,
+            html: `
+              <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; background: #FFFFFF; border-radius: 12px; overflow: hidden; border: 1px solid #E5E0D5;">
+                <div style="background: #111111; padding: 20px 24px; text-align: center; border-bottom: 3px solid #C99A3D;">
+                  <h2 style="color: #FFFFFF; margin: 0; font-size: 19px; letter-spacing: 1px; text-transform: uppercase;">DAHEJ <span style="color: #C99A3D;">SUPPORT</span></h2>
+                </div>
+                <div style="padding: 24px; color: #222222;">
+                  <h3 style="margin-top: 0;">Hello ${cleanName},</h3>
+                  <p style="font-size: 14px; color: #555555; line-height: 1.6;">Thank you for contacting <strong>Dahej Support</strong>. We have received your enquiry regarding <strong>${cleanService}</strong> and our team will get back to you soon on <strong>${cleanPhone}</strong>.</p>
+                  <div style="background: #FAF8F5; border: 1px solid #E5E0D5; border-radius: 8px; padding: 14px; margin: 16px 0; font-size: 13px; color: #333333;">
+                    <strong>Your Message:</strong><br>${cleanMessage}
+                  </div>
+                  <p style="font-size: 13px; color: #666666;">Need urgent assistance? Call or WhatsApp us at <a href="tel:+919601574966" style="color: #8C6A1E; font-weight: 700;">+91 96015 74966</a>.</p>
+                </div>
+                <div style="background: #FAF8F5; padding: 14px 20px; text-align: center; font-size: 11px; color: #888888; border-top: 1px solid #E5E0D5;">
+                  Dahej Support &bull; Dahej GIDC, Bharuch, Gujarat 392130
+                </div>
+              </div>
+            `,
+            config
+          })
+        );
       }
+
+      await Promise.allSettled(emailTasks);
     } catch (mailErr) {
       console.warn('Admin notification email warning:', mailErr.message);
     }
@@ -5310,38 +5378,39 @@ app.put('/api/admin/settings/smtp', requireAuth, async (req, res) => {
  */
 const handleTestSmtp = async (req, res) => {
   try {
-    const recipient = req.body.targetEmail || req.body.testEmail || 'jobs@dahejsupport.com';
     const config = await db.getAdminConfig();
+    const recipient = req.body.targetEmail || req.body.testEmail || config.adminEmail || process.env.ADMIN_EMAIL || 'dahejsupport@gmail.com';
+    const subject = '✅ Dahej Support Email Configuration Test Successful';
+    const text = 'Congratulations! Your email notification settings for Dahej Support Admin Panel are verified and working correctly.';
+    const html = `
+      <div style="font-family: Arial, sans-serif; padding: 24px; background: #FAF8F5; border-radius: 12px; border: 1px solid #E5E0D5;">
+        <h2 style="color: #111111; margin-top: 0;">Dahej Support • Email System Verified</h2>
+        <p style="color: #444444; line-height: 1.6;">
+          This email confirms that your outgoing mail server is properly connected. Future OTP passcodes, website enquiries, and customer tracking update emails will be delivered reliably.
+        </p>
+        <div style="padding: 12px 16px; background: #ECFDF5; border-left: 4px solid #10B981; color: #065F46; font-size: 13px;">
+          Connection Status: <strong>Online & Verified</strong>
+        </div>
+      </div>
+    `;
 
-    const transporter = createTransporter(config);
-    if (!transporter) {
-      return res.status(400).json({
+    const mailRes = await deliverEmailViaSmtpOrBrevo({
+      to: recipient,
+      subject,
+      text,
+      html,
+      config
+    });
+
+    if (!mailRes.sent) {
+      return res.status(500).json({
         success: false,
-        message: 'SMTP is not enabled or credentials (Username / Password) are missing.'
+        message: `Email verification failed: ${mailRes.error || 'SMTP / Brevo API credentials missing or rejected.'}`
       });
     }
 
-    const fromAddress = (config.smtp && config.smtp.fromEmail) || 'Dahej Support <jobs@dahejsupport.com>';
-    await transporter.sendMail({
-      from: fromAddress,
-      to: recipient,
-      subject: '✅ Dahej Support SMTP Configuration Test Successful',
-      text: 'Congratulations! Your SMTP settings for Dahej Support Admin Panel are verified and working correctly.',
-      html: `
-        <div style="font-family: Arial, sans-serif; padding: 24px; background: #FAF8F5; border-radius: 12px; border: 1px solid #E5E0D5;">
-          <h2 style="color: #111111; margin-top: 0;">Dahej Support • SMTP Verified</h2>
-          <p style="color: #444444; line-height: 1.6;">
-            This email confirms that your outgoing mail server is properly connected. Future two-factor authentication OTP passcodes and customer tracking update emails will be delivered directly from this address.
-          </p>
-          <div style="padding: 12px 16px; background: #ECFDF5; border-left: 4px solid #10B981; color: #065F46; font-size: 13px;">
-            Connection Status: <strong>Online & Verified</strong>
-          </div>
-        </div>
-      `
-    });
-
-    console.log(`✅ [SMTP TEST] Verification email delivered to ${recipient}`);
-    res.json({ success: true, message: `Test email successfully delivered to ${recipient}!` });
+    console.log(`✅ [EMAIL TEST] Verification email delivered to ${recipient} via ${mailRes.via}`);
+    res.json({ success: true, message: `Test email successfully delivered to ${recipient} (via ${mailRes.via.toUpperCase()})!` });
   } catch (err) {
     console.error('Test SMTP failed:', err);
     res.status(500).json({ success: false, message: `SMTP verification failed: ${err.message}` });

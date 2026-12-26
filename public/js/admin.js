@@ -7593,9 +7593,9 @@ function initSettingsForms() {
     testSmtpBtn.addEventListener('click', async () => {
       const userEmailInput = document.getElementById('settingSmtpUser');
       const adminEmailInput = document.getElementById('settingAdminEmail');
-      const targetEmail = (userEmailInput && userEmailInput.value.trim()) || 
-                          (adminEmailInput && adminEmailInput.value.trim()) || 
-                          'jobs@dahejsupport.com';
+      const targetEmail = (adminEmailInput && adminEmailInput.value.trim()) || 
+                          (userEmailInput && userEmailInput.value.trim()) || 
+                          'dahejsupport@gmail.com';
 
       testSmtpBtn.disabled = true;
       const originalText = testSmtpBtn.textContent;
